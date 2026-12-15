@@ -1,0 +1,6 @@
+data/
+cache/
+cheie_geoapify.txt
+__pycache__/
+.venv/
+.env
