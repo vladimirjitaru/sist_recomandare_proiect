@@ -1,4 +1,3 @@
-"""Descarca listings, reviews, calendar (Inside Airbnb) si punctele de interes (OpenStreetMap) in data/ (doar ce lipseste)."""
 import requests
 
 from comun.config import DATA_DIR, ORASE, SURSE
@@ -17,8 +16,7 @@ for oras in ORASE:
                 for bucata in r.iter_content(1 << 20):
                     f.write(bucata)
 
-# punctele de interes din OpenStreetMap pentru imprejurimi (vladimir/geo.py); au nevoie de listings
-from vladimir.geo import cale_poi, descarca_poi  # noqa: E402
+from vladimir.geo import cale_poi, descarca_poi
 
 for oras in ORASE:
     if cale_poi(oras).exists():

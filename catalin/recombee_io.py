@@ -1,11 +1,3 @@
-"""Integrarea cu Recombee: items, users, purchases, interactiuni live si recomandari. (Catalin)
-
-Credentialele stau in .env, in radacina proiectului (vezi .env.example).
-
-Incarcare (din folderul proiectului):
-    python catalin/recombee_io.py incarca                 # baza de demo
-    python catalin/recombee_io.py incarca --evaluare      # baza de evaluare (fara sederile ascunse)
-"""
 import argparse
 import os
 import sys
@@ -16,9 +8,9 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from dotenv import load_dotenv  # noqa: E402
-from recombee_api_client.api_client import RecombeeClient, Region  # noqa: E402
-from recombee_api_client.api_requests import (  # noqa: E402
+from dotenv import load_dotenv
+from recombee_api_client.api_client import RecombeeClient, Region
+from recombee_api_client.api_requests import (
     AddBookmark,
     AddDetailView,
     AddItemProperty,
@@ -28,13 +20,13 @@ from recombee_api_client.api_requests import (  # noqa: E402
     SetItemValues,
 )
 
-from catalin.incarcare import incarca_interactiuni, toate_cazarile  # noqa: E402
-from comun.config import CACHE_DIR, ROOT  # noqa: E402
-from comun.interfata import Context  # noqa: E402
+from catalin.incarcare import incarca_interactiuni, toate_cazarile
+from comun.config import CACHE_DIR, ROOT
+from comun.interfata import Context
 
 load_dotenv(ROOT / ".env")
 
-MAX_ITEME = 18000  # limita planului gratuit e de cca. 20.000
+MAX_ITEME = 18000
 SEED = 42
 FISIER_ESANTION = CACHE_DIR / "recombee_esantion.csv"
 UTILIZATOR_DEMO = 10881160
@@ -69,10 +61,6 @@ def client(evaluare: bool = False) -> RecombeeClient:
 
 
 def esantion() -> list[int]:
-    """Cazarile urcate in Recombee: esantion stratificat pe oras, tip de camera si numar de recenzii.
-
-    Se face o singura data si se salveaza, ca baza de demo si cea de evaluare sa aiba aceleasi items.
-    """
     if FISIER_ESANTION.exists():
         return pd.read_csv(FISIER_ESANTION)["listing_id"].tolist()
     cazari = toate_cazarile()
@@ -88,7 +76,7 @@ def _trimite(c: RecombeeClient, cereri: list, eticheta: str, lot: int = 1000) ->
     erori = []
     for inceput in range(0, len(cereri), lot):
         raspunsuri = c.send(Batch(cereri[inceput:inceput + lot]))
-        erori += [r for r in raspunsuri if r["code"] not in (200, 201, 409)]  # 409 = exista deja
+        erori += [r for r in raspunsuri if r["code"] not in (200, 201, 409)]
         print(f"  {eticheta}: {min(inceput + lot, len(cereri))}/{len(cereri)}", flush=True)
     if erori:
         raise RuntimeError(f"{len(erori)} cereri esuate la {eticheta}; prima: {erori[0]}")
@@ -110,7 +98,6 @@ def _valori(rand: pd.Series) -> dict:
 
 
 def _sederi_de_incarcat(iteme: list[int], evaluare: bool, max_utilizatori: int, utilizatori_test: int) -> pd.DataFrame:
-    """Sederile (pe cazarile din esantion) ale unui numar limitat de utilizatori cu cel putin 2 sederi."""
     obligatorii = {UTILIZATOR_DEMO}
     if evaluare:
         from catalin import evaluare as ev
@@ -146,8 +133,6 @@ def incarca(evaluare: bool = False, max_utilizatori: int = 5000, utilizatori_tes
     _trimite(c, cereri, "purchases")
 
 
-# --- interactiuni live (din UI) ---
-
 def log_view(user_id: str, listing_id: int) -> None:
     client().send(AddDetailView(str(user_id), str(listing_id), cascade_create=True))
 
@@ -161,7 +146,6 @@ def log_purchase(user_id: str, listing_id: int) -> None:
 
 
 def recomanda_recombee(context: Context, k: int = 10, evaluare: bool = False, user_id: str = None) -> pd.DataFrame:
-    """Top k de la Recombee, in formatul listing_id, scor, motiv. Scorul reflecta doar pozitia in lista."""
     utilizator = user_id or context.get("user_id") or "anonim"
     conditii = [f"'oras' == \"{context['oras']}\"", f"'persoane' >= {int(context['persoane'])}"]
     if context["buget_max"] is not None:

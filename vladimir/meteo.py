@@ -1,14 +1,3 @@
-"""Context meteo: vremea din perioada sejurului favorizeaza anumite cazari. (Vladimir)
-
-Sursa: Open-Meteo (gratuit, fara cheie).
-- sejur in urmatoarele 16 zile -> prognoza (api.open-meteo.com/v1/forecast)
-- mai tarziu -> media acelorasi zile din ultimii 3 ani (archive-api.open-meteo.com), adica vremea "obisnuita"
-
-Vremea se reduce la conditii (canicula, cald, placut, racoros, frig + ploaie), iar fiecare conditie cere anumite
-caracteristici ale cazarii: canicula -> aer conditionat, piscina; ploaie -> statie de metrou si muzee aproape;
-vreme frumoasa -> terasa, parcuri; frig -> incalzire, cada.
-scor = media ponderata a caracteristicilor cerute (facilitati 0/1 + scoruri de imprejurimi din geo.py).
-"""
 import json
 from datetime import date, timedelta
 from functools import lru_cache
@@ -25,9 +14,8 @@ from vladimir.listings import incarca_listings
 
 ZILE_PROGNOZA = 16
 ANI_ISTORIC = 3
-PRAG_PLOAIE_MM = 1.0  # o zi cu cel putin 1 mm conteaza ca zi ploioasa
+PRAG_PLOAIE_MM = 1.0
 
-# conditie -> {caracteristica: pondere}; caracteristicile sunt chei din FACILITATI sau scoruri din geo.py
 CERINTE = {
     "canicula": {"ac": 1.0, "piscina": 0.5, "plaja": 0.3, "verdeata": 0.2},
     "cald": {"ac": 0.6, "piscina": 0.4, "plaja": 0.4, "balcon_terasa": 0.3},
@@ -42,7 +30,6 @@ ETICHETE_GEO = {"transport": "aproape de metrou/tramvai", "cultura": "aproape de
                 "verdeata": "aproape de parcuri", "restaurante": "multe restaurante și cafenele în jur"}
 
 
-# ---------------------------------------------------------------- vremea
 def _cere(url: str, oras: str, start: date, sfarsit: date) -> pd.DataFrame:
     lat, lon = COORDONATE_CENTRU[oras]
     r = requests.get(url, timeout=30, params={
@@ -56,12 +43,10 @@ def _cere(url: str, oras: str, start: date, sfarsit: date) -> pd.DataFrame:
 
 
 def vremea(oras: str, check_in: str, check_out: str, azi: date | None = None) -> dict:
-    """{"sursa": "prognoza"/"istoric", "zile": [{data, tmax, tmin, precipitatii}, ...]} pentru noptile sejurului."""
     azi = azi or date.today()
     ci, co = date.fromisoformat(check_in), date.fromisoformat(check_out)
     ultima = co - timedelta(days=1)
     prognoza = azi <= ci and ultima < azi + timedelta(days=ZILE_PROGNOZA)
-    # prognoza se schimba de la o zi la alta, deci intra si ziua de azi in numele fisierului
     cheie = f"{oras}_{check_in}_{check_out}" + (f"_prognoza_{azi}" if prognoza else "_istoric")
     cache = CACHE_DIR / "meteo" / f"{cheie}.json"
     if cache.exists():
@@ -71,7 +56,6 @@ def vremea(oras: str, check_in: str, check_out: str, azi: date | None = None) ->
         zile = _cere("https://api.open-meteo.com/v1/forecast", oras, ci, ultima)
         zile["ploaie"] = (zile["precipitatii"] >= PRAG_PLOAIE_MM).astype(float)
     else:
-        # aceleasi zile din ultimii ani incheiati (arhiva are date doar pana acum ~5 zile)
         primul = 1
         while ultima - pd.DateOffset(years=primul) > pd.Timestamp(azi - timedelta(days=6)):
             primul += 1
@@ -81,7 +65,7 @@ def vremea(oras: str, check_in: str, check_out: str, azi: date | None = None) ->
             an = _cere("https://archive-api.open-meteo.com/v1/archive", oras, s, f).drop(columns="data")
             an["ploaie"] = (an["precipitatii"] >= PRAG_PLOAIE_MM).astype(float)
             ani.append(an)
-        zile = sum(ani) / len(ani)  # ploaie = in ce parte din ani a plouat in ziua respectiva
+        zile = sum(ani) / len(ani)
         zile.insert(0, "data", pd.date_range(ci, ultima).strftime("%Y-%m-%d"))
     rez = {"sursa": "prognoza" if prognoza else "istoric", "zile": zile.round(1).to_dict("records")}
     cache.parent.mkdir(exist_ok=True)
@@ -90,7 +74,6 @@ def vremea(oras: str, check_in: str, check_out: str, azi: date | None = None) ->
 
 
 def conditii(v: dict) -> list[str]:
-    """Vremea sejurului -> conditiile care influenteaza alegerea cazarii."""
     z = pd.DataFrame(v["zile"])
     tmax = z["tmax"].mean()
     if tmax >= 30:
@@ -106,12 +89,11 @@ def conditii(v: dict) -> list[str]:
     if z["ploaie"].mean() >= 0.4:
         rez.append("ploaie")
         if "placut" in rez:
-            rez.remove("placut")  # terasa nu mai e un argument daca ploua
+            rez.remove("placut")
     return rez
 
 
 def rezumat(context: Context) -> str:
-    """Text pentru utilizator, de ex. "Prognoză 20–22.12: 13–16°C, fără ploaie → vreme răcoroasă"."""
     try:
         v = vremea(context["oras"], context["check_in"], context["check_out"])
     except requests.RequestException:
@@ -129,10 +111,8 @@ def rezumat(context: Context) -> str:
     return f"{sursa} {perioada}: {z['tmin'].min():.0f}–{z['tmax'].max():.0f}°C, {ploaie} → {cond}"
 
 
-# ---------------------------------------------------------------- scorul
 @lru_cache(maxsize=None)
 def _caracteristici(oras: str) -> pd.DataFrame:
-    """Facilitatile (0/1) si scorurile de imprejurimi ale tuturor cazarilor din oras, calculate o singura data."""
     df = incarca_listings(oras).set_index("listing_id")
     return are_facilitati(df["amenities"]).join(imprejurimi(oras)[list(ETICHETE_GEO)])
 
@@ -149,7 +129,7 @@ def scor_meteo(context: Context, candidati: list[int]) -> pd.DataFrame:
     try:
         v = vremea(context["oras"], context["check_in"], context["check_out"])
     except requests.RequestException:
-        return scor_gol(candidati)  # fara retea: meteo nu influenteaza recomandarea
+        return scor_gol(candidati)
     cond = conditii(v)
     cerinte: dict[str, float] = {}
     for c in cond:
@@ -158,7 +138,7 @@ def scor_meteo(context: Context, candidati: list[int]) -> pd.DataFrame:
 
     coloane = list(cerinte)
     valori = _caracteristici(context["oras"]).reindex(candidati)[coloane]
-    valori = valori.fillna({c: (0.5 if c in ETICHETE_GEO else 0.0) for c in coloane}).values  # lipsa = neutru
+    valori = valori.fillna({c: (0.5 if c in ETICHETE_GEO else 0.0) for c in coloane}).values
     w = np.array([cerinte[c] for c in coloane])
     contributii = valori * w
     scor = contributii.sum(axis=1) / w.sum()
@@ -171,7 +151,7 @@ def scor_meteo(context: Context, candidati: list[int]) -> pd.DataFrame:
     ordine = np.argsort(-contributii, axis=1)[:, :2]
     motive = []
     for v, rand in zip(valori, ordine):
-        bune = [etichete[j] for j in rand if v[j] >= 0.5]  # doar ce are cazarea cu adevarat
+        bune = [etichete[j] for j in rand if v[j] >= 0.5]
         motive.append(f"{prefix}: " + ", ".join(bune) if bune else "")
     return pd.DataFrame({"listing_id": candidati, "scor": np.clip(scor, 0, 1), "motiv": motive})
 

@@ -1,10 +1,3 @@
-"""Content-based: profilul utilizatorului vs. vectorii cazarilor, similaritate cosinus. (Vladimir)
-
-Vector cazare = caracteristici structurate (pret, distanta la centru, capacitate, scoruri, tip, 20 de facilitati,
-5 scoruri de imprejurimi din geo.py),
-standardizate (medie 0, abatere 1) si ponderate pe grupuri, plus TF-IDF pe titlu + descriere.
-Profil utilizator = media vectorilor cazarilor din istoric si/sau tintele din chestionar.
-"""
 from functools import lru_cache
 from pathlib import Path
 
@@ -21,9 +14,7 @@ from vladimir.listings import incarca_toate
 
 TIPURI = {"Entire home/apt": "tip_intreg", "Private room": "tip_camera_privata",
           "Shared room": "tip_camera_comuna", "Hotel room": "tip_hotel"}
-# scoruri de imprejurimi din geo.py (percentile in oras, intre 0 si 1)
 GEO = ["transport", "viata_noapte", "restaurante", "cultura", "verdeata"]
-# standardizate in cadrul orasului: "ieftin" in Amsterdam nu inseamna acelasi pret ca in Barcelona
 PE_ORAS = ["pret_log", "dist_centru_km"]
 
 PONDERI = {
@@ -33,15 +24,14 @@ PONDERI = {
     **{t: 1.0 for t in TIPURI.values()},
     **{k: 0.4 for k in FACILITATI},
 }
-PONDERE_TEXT = 0.3  # cat conteaza descrierea fata de caracteristicile structurate (doar cand exista istoric)
-# cuvinte prea generale ca sa explice o recomandare
+PONDERE_TEXT = 0.3
 STOP_EXTRA = {"barcelona", "amsterdam", "apartment", "apartments", "flat", "room", "rooms", "bedroom", "bedrooms",
               "located", "city", "center", "centre", "br", "apt", "studio", "home", "house", "place", "stay",
               "fee", "fees", "additional", "tax", "bed", "beds", "guest", "guests", "connections", "minutes",
               "walk", "walking", "perfect", "enjoy", "available", "just", "min", "license", "registration",
               "check", "cost", "costs", "price", "night", "nights", "newly", "new", "time", "free", "paid",
               "included", "maximum", "number", "charged", "booked", "scheduled", "hour", "note", "floor", "area",
-              "hutb", "nra", "esfcntp", "hut"}  # ultimele: prefixe ale numerelor de licenta
+              "hutb", "nra", "esfcntp", "hut"}
 
 
 def caracteristici_brute(df: pd.DataFrame) -> pd.DataFrame:
@@ -73,7 +63,6 @@ def _statistici(brut: pd.DataFrame) -> dict:
 
 
 def standardizeaza(brut: pd.DataFrame, st: dict, oras: pd.Series) -> pd.DataFrame:
-    """(x - medie) / abatere; valorile lipsa devin 0 = media (neutru)."""
     z = (brut[list(PONDERI)] - st["medie"]) / st["abatere"]
     for o, (m, s) in st["oras"].items():
         rand = (oras == o).values
@@ -93,9 +82,8 @@ def _construieste_model() -> dict:
             "poz": pd.Series(np.arange(len(z)), index=z.index)}
 
 
-@lru_cache(maxsize=None)  # in memorie: la evaluare se apeleaza de mii de ori
+@lru_cache(maxsize=None)
 def incarca_model() -> dict:
-    """Modelul se reconstruieste cand se schimba datele sau codul care il produce."""
     cache = CACHE_DIR / "content_model.pkl"
     cod = Path(__file__).parent
     surse = ([cale_listings(o) for o in ORASE] + [cale_poi(o) for o in ORASE]
@@ -109,7 +97,6 @@ def incarca_model() -> dict:
 
 
 def profil_istoric(model: dict, istoric: list[int]):
-    """Media vectorilor (structurati si text) ai cazarilor din istoric care exista in date."""
     ids = [i for i in istoric if i in model["poz"].index]
     if not ids:
         return None, None
@@ -119,7 +106,6 @@ def profil_istoric(model: dict, istoric: list[int]):
 
 
 def profil_chestionar(model: dict, context: Context):
-    """Tintele din chestionar (in unitati reale) trecute in acelasi spatiu standardizat; restul = 0 (neutru)."""
     tinte = tinte_chestionar(context.get("chestionar"), context)
     if not tinte:
         return None
@@ -127,9 +113,9 @@ def profil_chestionar(model: dict, context: Context):
     return standardizeaza(brut, model["st"], pd.Series([context["oras"]])).iloc[0].values
 
 
-_TEXTE = {  # caracteristica -> (text cand e peste medie, text cand e sub medie)
+_TEXTE = {
     "pret_log": ("segment premium", "preț avantajos"),
-    "dist_centru_km": ("", "aproape de centru"),  # "departe" se exprima prin "zona linistita" (viata_noapte)
+    "dist_centru_km": ("", "aproape de centru"),
     "persoane": ("spațioasă, pentru grupuri", "potrivită pentru 1–2 persoane"),
     "dormitoare": ("mai multe dormitoare", ""),
     "bai": ("mai multe băi", ""),
@@ -150,15 +136,13 @@ _TEXTE = {  # caracteristica -> (text cand e peste medie, text cand e sub medie)
 
 
 def _motiv(dim: str, x: float) -> str:
-    """Explicatia pentru caracteristica ce contribuie cel mai mult la similaritate (x = valoarea standardizata)."""
     if dim in FACILITATI:
         return f"are {FACILITATI[dim][0]}" if x > 0 else ""
     return _TEXTE[dim][0 if x > 0 else 1]
 
 
 def _motive(contributii: np.ndarray, x: np.ndarray, dims: list[str], cate: int = 2) -> list[str]:
-    """Primele `cate` caracteristici care apropie cazarea de profil, ca text."""
-    ordine = np.argsort(-contributii, axis=1)[:, :cate + 4]  # cateva in plus: unele nu au text
+    ordine = np.argsort(-contributii, axis=1)[:, :cate + 4]
     rezultat = []
     for c, v, rand in zip(contributii, x, ordine):
         motive = []
@@ -173,16 +157,12 @@ def _motive(contributii: np.ndarray, x: np.ndarray, dims: list[str], cate: int =
 
 
 def _termeni_comuni(randuri, p_text: np.ndarray, termeni: np.ndarray, cate: int = 2, din_top: int = 30) -> list[str]:
-    """Cuvintele din descriere care conteaza cel mai mult si la cazare, si in profil (ex. "terrace, penthouse").
-
-    Doar dintre primele `din_top` cuvinte ale profilului, ca explicatia sa arate ce e caracteristic utilizatorului.
-    """
     p_top = np.zeros_like(p_text)
     idx = np.argsort(-p_text)[:din_top]
     p_top[idx] = p_text[idx]
     prod = randuri.tocsr(copy=True)
-    prod.data *= p_top[prod.indices]  # greutate in descriere x greutate in profil
-    prod.eliminate_zeros()  # raman doar cuvintele comune
+    prod.data *= p_top[prod.indices]
+    prod.eliminate_zeros()
     rezultat = []
     for i in range(prod.shape[0]):
         a, b = prod.indptr[i], prod.indptr[i + 1]

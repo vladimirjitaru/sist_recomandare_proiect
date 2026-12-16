@@ -1,9 +1,7 @@
-"""Grupuri de facilitati: cele ~4.300 de denumiri din amenities -> 20 de caracteristici. (Vladimir)"""
 import re
 
 import pandas as pd
 
-# cheie -> (eticheta pentru utilizator, expresie cautata in fiecare amenity, scris cu litere mici)
 FACILITATI = {
     "wifi": ("Wi-Fi", r"\bwifi\b"),
     "bucatarie": ("bucătărie", r"^kitchen$|kitchenette"),
@@ -31,7 +29,6 @@ _REGEX = {k: re.compile(rx) for k, (_, rx) in FACILITATI.items()}
 
 
 def are_facilitati(amenities: pd.Series) -> pd.DataFrame:
-    """Coloane 0/1, cate una pentru fiecare grup din FACILITATI."""
     return pd.DataFrame(
         {k: amenities.map(lambda lista, r=r: any(r.search(a) for a in lista)).astype(float) for k, r in _REGEX.items()},
         index=amenities.index,

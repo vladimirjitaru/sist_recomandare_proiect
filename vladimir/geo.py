@@ -1,15 +1,3 @@
-"""Imprejurimi: ce se afla in jurul fiecarei cazari (transport, viata de noapte, liniste, cultura, parcuri). (Vladimir)
-
-1. Punctele de interes (POI) din OpenStreetMap se descarca o singura data, prin Overpass API, pentru tot orasul
-   -> data/<oras>/poi.csv.gz (cateva zeci de mii de puncte: statii, baruri, restaurante, muzee, parcuri, magazine).
-2. Pentru fiecare cazare se numara punctele pe o raza data (BallTree, distanta haversine) si se calculeaza scoruri
-   intre 0 si 1 (percentila in cadrul orasului: 0.9 = mai multe decat la 90% din cazarile din oras)
-   -> cache/imprejurimi_<oras>.pkl
-3. Geoapify (cheia din cheie_geoapify.txt) doar pentru detaliile unei singure cazari afisate in aplicatie:
-   numele locurilor din jur si zona accesibila in 10 minute pe jos.
-
-Scorurile sunt folosite de content.py (caracteristici ale cazarii + chestionar) si de meteo.py (ploaie -> metrou, muzee).
-"""
 import json
 import time
 from functools import lru_cache
@@ -26,7 +14,6 @@ OVERPASS = ["https://overpass-api.de/api/interpreter", "https://lz4.overpass-api
             "https://z.overpass-api.de/api/interpreter"]
 RAZA_PAMANT_M = 6_371_000
 
-# categorie -> (filtre Overpass, raza in metri pe care numaram)
 CATEGORII = {
     "transport": (['nwr["railway"~"^(station|halt|subway_entrance|tram_stop)$"]',
                    'nwr["public_transport"="station"]'], 500),
@@ -36,11 +23,9 @@ CATEGORII = {
     "parcuri": (['nwr["leisure"~"^(park|garden)$"]["access"!="private"]'], 500),
     "magazine": (['nwr["shop"~"^(supermarket|convenience)$"]'], 300),
 }
-# scorurile pe care le folosesc celelalte module (toate in [0, 1], mai mare = mai mult din acel lucru)
 SCORURI = ["transport", "viata_noapte", "restaurante", "cultura", "verdeata", "magazine"]
 
 
-# ---------------------------------------------------------------- 1. descarcarea punctelor de interes
 def cale_poi(oras: str):
     return DATA_DIR / oras / "poi.csv.gz"
 
@@ -62,7 +47,6 @@ def _categorie(tags: dict) -> str | None:
 
 
 def descarca_poi(oras: str) -> pd.DataFrame:
-    """Toate punctele de interes din zona cazarilor (o singura interogare Overpass, cu reincercari pe mai multe servere)."""
     df = incarca_listings(oras)
     s, v = df["latitude"].min() - 0.01, df["longitude"].min() - 0.01
     n, e = df["latitude"].max() + 0.01, df["longitude"].max() + 0.01
@@ -78,7 +62,7 @@ def descarca_poi(oras: str) -> pd.DataFrame:
                 break
         except (requests.RequestException, ValueError):
             pass
-        time.sleep(10 * (incercare + 1))  # serverele publice sunt uneori ocupate
+        time.sleep(10 * (incercare + 1))
     else:
         raise RuntimeError("Overpass nu raspunde; incearca mai tarziu")
     randuri = []
@@ -100,7 +84,6 @@ def incarca_poi(oras: str) -> pd.DataFrame:
     return pd.read_csv(cale_poi(oras), keep_default_na=False)
 
 
-# ---------------------------------------------------------------- 2. scorurile pentru fiecare cazare
 def _calculeaza(oras: str) -> pd.DataFrame:
     df = incarca_listings(oras)
     poi = incarca_poi(oras)
@@ -109,7 +92,7 @@ def _calculeaza(oras: str) -> pd.DataFrame:
     for cat, (_, raza) in CATEGORII.items():
         p = poi[poi["categorie"] == cat]
         if cat == "parcuri":
-            p = p[p["nume"] != ""]  # fara nume sunt de obicei gradinile din curtile blocurilor
+            p = p[p["nume"] != ""]
         arbore = BallTree(np.radians(p[["lat", "lon"]].values), metric="haversine")
         rez[f"n_{cat}"] = arbore.query_radius(cazari, r=raza / RAZA_PAMANT_M, count_only=True)
         if cat == "transport":
@@ -120,7 +103,7 @@ def _calculeaza(oras: str) -> pd.DataFrame:
     def percentila(x):
         return x.rank(pct=True).values
 
-    rez["transport"] = percentila(-rez["dist_statie_m"])  # cu cat statia e mai aproape, cu atat mai bine
+    rez["transport"] = percentila(-rez["dist_statie_m"])
     rez["viata_noapte"] = percentila(rez["n_noapte"] + 0.3 * rez["n_restaurante"])
     rez["restaurante"] = percentila(rez["n_restaurante"])
     rez["cultura"] = percentila(rez["n_cultura"])
@@ -130,9 +113,8 @@ def _calculeaza(oras: str) -> pd.DataFrame:
     return rez
 
 
-@lru_cache(maxsize=None)  # in memorie: la evaluare se apeleaza de mii de ori
+@lru_cache(maxsize=None)
 def imprejurimi(oras: str) -> pd.DataFrame:
-    """Numaratori + scoruri (index = listing_id), din cache daca e la zi."""
     cache = CACHE_DIR / f"imprejurimi_{oras}.pkl"
     surse = [cale_listings(oras), cale_poi(oras)]
     if cache.exists() and all(s.exists() and cache.stat().st_mtime > s.stat().st_mtime for s in surse):
@@ -143,7 +125,6 @@ def imprejurimi(oras: str) -> pd.DataFrame:
 
 
 def descriere(rand: pd.Series) -> str:
-    """Text scurt despre imprejurimile unei cazari, de afisat in aplicatie."""
     parti = []
     statie = f" ({rand['statie']})" if rand["statie"] else ""
     parti.append(f"stație de metrou/tren/tramvai la {rand['dist_statie_m']:.0f} m{statie}")
@@ -154,18 +135,12 @@ def descriere(rand: pd.Series) -> str:
     return "; ".join(parti)
 
 
-# ---------------------------------------------------------------- 3. Geoapify, pentru o singura cazare
 def _cheie_geoapify() -> str | None:
     cale = ROOT / "cheie_geoapify.txt"
     return cale.read_text(encoding="utf-8").strip() if cale.exists() else None
 
 
 def detalii_live(oras: str, listing_id: int) -> dict | None:
-    """Locurile cu nume din jur (500 m) si zona accesibila in 10 minute pe jos, prin Geoapify.
-
-    Intoarce {"locuri": {categorie: [nume, ...]}, "izocrona": GeoJSON} sau None daca lipseste cheia / nu e retea.
-    Rezultatul se pastreaza in cache/geoapify/, ca fiecare cazare sa coste un singur apel.
-    """
     cache = CACHE_DIR / "geoapify" / f"{listing_id}.json"
     if cache.exists():
         return json.loads(cache.read_text(encoding="utf-8"))

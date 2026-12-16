@@ -1,4 +1,3 @@
-"""Interfata Streamlit. (Catalin)  Rulare: streamlit run catalin/app.py  (din folderul proiectului)"""
 import datetime as dt
 import json
 import sys
@@ -7,20 +6,19 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import pandas as pd  # noqa: E402
-import streamlit as st  # noqa: E402
+import pandas as pd
+import streamlit as st
 
-import hibrid  # noqa: E402
-from catalin import recombee_io  # noqa: E402
-from catalin.incarcare import incarca_interactiuni, toate_cazarile  # noqa: E402
-from comun.config import CACHE_DIR, ORASE, TOP_K  # noqa: E402
+import hibrid
+from catalin import recombee_io
+from catalin.incarcare import incarca_interactiuni, toate_cazarile
+from comun.config import CACHE_DIR, ORASE, TOP_K
 
-from vladimir import geo, meteo  # noqa: E402
-from vladimir.chestionar import OPTIUNI  # noqa: E402
+from vladimir import geo, meteo
+from vladimir.chestionar import OPTIUNI
 
 
 def eticheta(intrebare: str):
-    """Textul afisat pentru o optiune din chestionar (cheia ramane in context)."""
     return lambda cheie: OPTIUNI[intrebare][cheie]
 
 
@@ -32,7 +30,6 @@ def istoric_utilizator(reviewer_id: int) -> list[int]:
 
 
 def inregistreaza(actiune: str, listing_id: int) -> None:
-    """Callback pentru butoanele de pe o cazare."""
     if actiune == "sedere":
         st.session_state.adaugate.append(listing_id)
     else:
@@ -41,7 +38,7 @@ def inregistreaza(actiune: str, listing_id: int) -> None:
         try:
             scrie = recombee_io.log_purchase if actiune == "sedere" else recombee_io.log_bookmark
             scrie(st.session_state.utilizator, listing_id)
-        except Exception as eroare:  # interfata merge si fara Recombee
+        except Exception as eroare:
             st.session_state.eroare_recombee = str(eroare)
 
 
@@ -84,7 +81,6 @@ st.session_state.setdefault("adaugate", [])
 st.session_state.setdefault("salvate", set())
 st.session_state.setdefault("sesiune", f"nou_{uuid.uuid4().hex[:12]}")
 
-# --- formularul ---
 with st.sidebar:
     tip = st.radio("Utilizator", ["Nou", "Existent (reviewer_id)"])
     with st.form("cautare"):

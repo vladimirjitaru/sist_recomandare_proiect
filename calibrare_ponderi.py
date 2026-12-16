@@ -1,12 +1,3 @@
-"""Calibrarea ponderilor din hibrid.py pe utilizatori de validare (alti utilizatori decat cei din evaluare).
-
-Pentru fiecare utilizator de validare se ascunde ultima sedere (aceeasi regula ca in catalin/evaluare.py), se calculeaza
-o singura data scorurile celor 4 componente pentru toate cazarile din oras, apoi se incearca toate combinatiile de
-ponderi (pas 0.1, suma 1) si se masoara Recall@10 si NDCG@10. Se calibreaza separat stadiile "1-4" si "5+" sejururi.
-
-Rulare (din folderul proiectului):  python calibrare_ponderi.py [--utilizatori 1000]
-Rezultat: cache/calibrare_ponderi.json
-"""
 import argparse
 import itertools
 import json
@@ -27,13 +18,11 @@ NUME = list(COMPONENTE)
 
 
 def grila(pas: float = 0.1) -> np.ndarray:
-    """Toate combinatiile de ponderi cu pasul dat si suma 1 (coloanele = COMPONENTE)."""
     n = round(1 / pas)
     return np.array([c for c in itertools.product(range(n + 1), repeat=len(NUME)) if sum(c) == n]) / n
 
 
 def cazuri_validare(n: int) -> list[dict]:
-    """Utilizatori care NU sunt in setul de test al evaluarii (seed 42), jumatate cu 1-4 sejururi, jumatate cu 5+."""
     ultima, sederi = ev._toate_cazurile()
     test = {c["user_id"] for c in ev.set_de_test(ev.N_UTILIZATORI, ev.SEED)}
     ultima = ultima[~ultima["reviewer_id"].isin(test)]
@@ -49,18 +38,17 @@ def cazuri_validare(n: int) -> list[dict]:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser()
     parser.add_argument("--utilizatori", type=int, default=1000)
     args = parser.parse_args()
 
     cazuri = cazuri_validare(args.utilizatori)
     W = grila()
-    # ca la evaluare: CF antrenat fara sederile ascunse, popularitatea fara recenziile lor
     cf.foloseste_model(cf.construieste_model(ev.date_de_antrenare(cazuri)))
     popularitate.exclude_recenzii(pd.Series([c["ascunsa"] for c in cazuri]).value_counts())
     toate = {o: incarca_listings(o)["listing_id"].to_numpy() for o in ["barcelona", "amsterdam"]}
 
-    pozitii = {"1-4": [], "5+": []}  # pentru fiecare caz: pozitia cazarii ascunse sub fiecare combinatie
+    pozitii = {"1-4": [], "5+": []}
     start = time.time()
     for nr, caz in enumerate(cazuri, 1):
         vazute = set(caz["istoric"])
@@ -68,8 +56,8 @@ def main() -> None:
         context = {**context_exemplu(), "oras": caz["oras"], "persoane": 1, "buget_max": None, "istoric": caz["istoric"]}
         S = np.column_stack([f(context, cand).set_index("listing_id")["scor"].reindex(cand).to_numpy() for f in COMPONENTE.values()])
         h = cand.index(caz["ascunsa"])
-        T = S @ W.T                                # scorul hibrid al fiecarui candidat, pentru fiecare combinatie
-        mai_sus = (T > T[h]).sum(axis=0) + (T[:h] == T[h]).sum(axis=0)  # sortare stabila, ca in hibrid.recomanda
+        T = S @ W.T
+        mai_sus = (T > T[h]).sum(axis=0) + (T[:h] == T[h]).sum(axis=0)
         pozitii["5+" if len(caz["istoric"]) >= 5 else "1-4"].append(mai_sus)
         if nr % 100 == 0:
             print(f"  {nr}/{len(cazuri)} ({time.time() - start:.0f} s)", flush=True)
@@ -78,10 +66,10 @@ def main() -> None:
 
     rezultat = {}
     for stadiu, p in pozitii.items():
-        p = np.array(p)                            # cazuri x combinatii
+        p = np.array(p)
         recall = (p < K).mean(axis=0)
         ndcg = np.where(p < K, 1 / np.log2(p + 2), 0).mean(axis=0)
-        ordine = np.lexsort((-recall, -ndcg))      # dupa NDCG@10, apoi Recall@10
+        ordine = np.lexsort((-recall, -ndcg))
         top = [{**dict(zip(NUME, W[i].round(2).tolist())), "recall@10": round(float(recall[i]), 4),
                 "ndcg@10": round(float(ndcg[i]), 4)} for i in ordine[:10]]
         actuale = {"1-4": [0.5, 0.2, 0.1, 0.2], "5+": [0.3, 0.5, 0.0, 0.2]}[stadiu]

@@ -1,8 +1,3 @@
-"""Curatarea listings.csv. (Vladimir)
-
-Rezultatul se salveaza in cache/listings_<oras>.pkl si se refoloseste pana se schimba fisierul sursa.
-Pastram si listarile inactive (fara pret / fara zile libere): nu le recomandam, dar apar in istoricul utilizatorilor.
-"""
 import json
 from functools import lru_cache
 
@@ -20,14 +15,12 @@ COLOANE_SURSA = [
 
 
 def distanta_km(lat1, lon1, lat2, lon2):
-    """Distanta haversine in km."""
     lat1, lon1, lat2, lon2 = map(np.radians, (lat1, lon1, lat2, lon2))
     a = np.sin((lat2 - lat1) / 2) ** 2 + np.cos(lat1) * np.cos(lat2) * np.sin((lon2 - lon1) / 2) ** 2
     return 6371 * 2 * np.arcsin(np.sqrt(a))
 
 
 def _bai(text: pd.Series) -> tuple[pd.Series, pd.Series]:
-    """'1.5 baths' -> 1.5, 'Half-bath' -> 0.5; plus daca baia e comuna ('shared')."""
     t = text.fillna("").str.lower()
     nr = t.str.extract(r"([\d.]+)")[0].astype(float)
     nr = nr.where(nr.notna(), np.where(t.str.contains("half"), 0.5, np.nan))
@@ -40,7 +33,7 @@ def curata(oras: str) -> pd.DataFrame:
     df["price"] = df["price"].str.replace(r"[$,]", "", regex=True).astype(float)
     df["bai"], df["baie_comuna"] = _bai(df.pop("bathrooms_text"))
     df["amenities"] = df["amenities"].map(lambda s: [a.strip().lower() for a in json.loads(s)] if isinstance(s, str) else [])
-    df["description"] = df["description"].fillna("").str.replace(r"<[^>]+>", " ", regex=True)  # descrierile contin <br />
+    df["description"] = df["description"].fillna("").str.replace(r"<[^>]+>", " ", regex=True)
     df["instant_bookable"] = df["instant_bookable"].eq("t")
     lat_c, lon_c = COORDONATE_CENTRU[oras]
     df["dist_centru_km"] = distanta_km(df["latitude"], df["longitude"], lat_c, lon_c)
@@ -48,9 +41,8 @@ def curata(oras: str) -> pd.DataFrame:
     return df.rename(columns={"id": "listing_id", "neighbourhood_cleansed": "cartier", "price": "pret"})
 
 
-@lru_cache(maxsize=None)  # in memorie: la evaluare se apeleaza de mii de ori
+@lru_cache(maxsize=None)
 def incarca_listings(oras: str) -> pd.DataFrame:
-    """Listarile curatate pentru un oras (din cache daca e la zi)."""
     cache = CACHE_DIR / f"listings_{oras}.pkl"
     if cache.exists() and cache.stat().st_mtime > cale_listings(oras).stat().st_mtime:
         return pd.read_pickle(cache)

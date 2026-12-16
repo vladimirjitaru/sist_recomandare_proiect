@@ -1,4 +1,3 @@
-"""Filtrarea candidatilor: constrangerile dure ale cautarii. (Vladimir)"""
 from datetime import date
 
 import pandas as pd
@@ -13,7 +12,6 @@ def nopti(context: Context) -> int:
 
 
 def pasi_filtrare(context: Context) -> list[tuple[str, pd.DataFrame]]:
-    """Fiecare pas de filtrare cu listarile ramase; util pentru a arata cat elimina fiecare constrangere."""
     df = incarca_listings(context["oras"])
     n = nopti(context)
     pasi = [("toate listările", df)]
@@ -36,14 +34,12 @@ def pasi_filtrare(context: Context) -> list[tuple[str, pd.DataFrame]]:
         pasi.append((f"acceptă {n} nopți la check-in", df))
         df = df.drop(columns=["libera", "durata_ok"])
     else:
-        # perioada iese din calendar (> ~1 an de la descarcare): doar regulile generale din listings
         df = df[(df["availability_365"] > 0) & ~(df["minimum_nights"] > n) & ~(df["maximum_nights"] < n)]
         pasi.append((f"acceptă {n} nopți (fără calendar)", df))
     return pasi
 
 
 def candidati(context: Context) -> list[int]:
-    """Id-urile cazarilor rezervabile: oras, persoane, buget, toate noptile libere, durata acceptata."""
     return pasi_filtrare(context)[-1][1]["listing_id"].tolist()
 
 

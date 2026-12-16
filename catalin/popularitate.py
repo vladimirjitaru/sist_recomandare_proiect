@@ -1,4 +1,3 @@
-"""Popularitate cu rating bayesian. (Catalin)"""
 from typing import Optional
 
 import pandas as pd
@@ -8,7 +7,6 @@ from comun.interfata import Context, scor_gol
 
 M = 50
 
-# recenzii de ignorat (listing_id -> numar); folosit doar la evaluare, ca sa nu numaram sederile ascunse
 _recenzii_excluse: Optional[pd.Series] = None
 
 
@@ -25,7 +23,6 @@ def _text_recenzii(v: int) -> str:
 
 
 def scor_popularitate(context: Context, candidati: list[int]) -> pd.DataFrame:
-    """(v*R + m*C) / (v + m), cu v = nr. recenzii, R = rating, C = media orasului, m = 50; normalizat in [0, 1]."""
     if not candidati:
         return scor_gol(candidati)
 
@@ -37,7 +34,7 @@ def scor_popularitate(context: Context, candidati: list[int]) -> pd.DataFrame:
     if _recenzii_excluse is not None:
         v = (v - _recenzii_excluse.reindex(candidati, fill_value=0)).clip(lower=0)
     rating = t["review_scores_rating"]
-    v = v.where(rating.notna(), 0)  # fara rating => scorul e media orasului
+    v = v.where(rating.notna(), 0)
     bayes = (v * rating.fillna(medie_oras) + M * medie_oras) / (v + M)
 
     minim, maxim = bayes.min(), bayes.max()

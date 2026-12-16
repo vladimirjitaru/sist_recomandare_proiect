@@ -1,9 +1,8 @@
-"""Cai si constante comune. Nu se modifica fara acordul amandurora."""
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data"
-CACHE_DIR = ROOT / "cache"  # rezultate intermediare (similaritati, features); fiecare isi pune fisierele aici
+CACHE_DIR = ROOT / "cache"
 CACHE_DIR.mkdir(exist_ok=True)
 
 ORASE = ["barcelona", "amsterdam"]

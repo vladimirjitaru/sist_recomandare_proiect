@@ -1,9 +1,3 @@
-"""Disponibilitatea pe zile din calendar.csv. (Vladimir)
-
-calendar.csv are cate un rand pe cazare si zi (liber/ocupat + minimum/maximum_nights valabile pentru check-in in acea zi),
-pentru ~365 de zile de la data descarcarii (septembrie 2026). Il pastram compact ca matrice cazare x zi in cache/.
-Limita: e o fotografie din momentul descarcarii; rezervarile facute ulterior nu apar.
-"""
 from datetime import date
 from functools import lru_cache
 
@@ -34,7 +28,7 @@ def _construieste(oras: str) -> dict:
     return {"ids": ids, "start": start.date(), "liber": liber, "min_nopti": min_n, "max_nopti": max_n}
 
 
-@lru_cache(maxsize=None)  # in memorie: la evaluare se apeleaza de mii de ori
+@lru_cache(maxsize=None)
 def incarca_calendar(oras: str) -> dict:
     cache = CACHE_DIR / f"calendar_{oras}.npz"
     if cache.exists() and cache.stat().st_mtime > cale_calendar(oras).stat().st_mtime:
@@ -47,8 +41,6 @@ def incarca_calendar(oras: str) -> dict:
 
 
 def disponibilitate(oras: str, check_in: str, check_out: str) -> pd.DataFrame | None:
-    """Pentru fiecare cazare: daca toate noptile [check_in, check_out) sunt libere si daca durata respecta
-    regula de minimum/maximum nopti valabila la check-in. None daca perioada iese din calendar."""
     cal = incarca_calendar(oras)
     i0 = (date.fromisoformat(check_in) - cal["start"]).days
     i1 = (date.fromisoformat(check_out) - cal["start"]).days

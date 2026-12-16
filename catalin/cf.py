@@ -1,4 +1,3 @@
-"""Item-item collaborative filtering pe reviews.csv. (Catalin)"""
 from typing import NamedTuple, Optional
 
 import numpy as np
@@ -14,23 +13,21 @@ CACHE_IDS = CACHE_DIR / "cf_listing_ids.npy"
 
 
 class Model(NamedTuple):
-    listing_ids: pd.Index       # pozitia in matrice -> listing_id
-    sim: sparse.csr_matrix      # cazare x cazare, diagonala 0
+    listing_ids: pd.Index
+    sim: sparse.csr_matrix
 
 
 _model: Optional[Model] = None
 
 
 def construieste_model(interactiuni: pd.DataFrame) -> Model:
-    """sim(i, j) = |U_i ∩ U_j| / sqrt(|U_i| * |U_j|)."""
     perechi = interactiuni[["reviewer_id", "listing_id"]].drop_duplicates()
     useri, _ = pd.factorize(perechi["reviewer_id"])
     iteme, listing_ids = pd.factorize(perechi["listing_id"], sort=True)
 
     x = sparse.csr_matrix((np.ones(len(perechi), dtype=np.float32), (useri, iteme)))
-    numar_useri = np.asarray(x.sum(axis=0)).ravel()  # |U_i|, cu tot cu userii cu o singura recenzie
+    numar_useri = np.asarray(x.sum(axis=0)).ravel()
 
-    # userii cu o singura cazare nu creeaza co-aparitii, asa ca ii scoatem din produs
     x = x[np.diff(x.indptr) >= 2]
     comune = (x.T @ x).tocsr()
     comune.setdiag(0)
@@ -41,7 +38,6 @@ def construieste_model(interactiuni: pd.DataFrame) -> Model:
 
 
 def incarca_model() -> Model:
-    """Modelul pe toate datele, din cache/ daca exista (stergeti cache/ daca se schimba datele)."""
     global _model
     if _model is None:
         if CACHE_SIMILARITATI.exists() and CACHE_IDS.exists():
@@ -54,7 +50,6 @@ def incarca_model() -> Model:
 
 
 def foloseste_model(model: Optional[Model]) -> None:
-    """Inlocuieste modelul (la evaluare: model antrenat fara sederile ascunse). None = revine la cel complet."""
     global _model
     _model = model
 
@@ -66,7 +61,6 @@ def _nume(listing_id: int) -> str:
 
 
 def scor_cf(context: Context, candidati: list[int]) -> pd.DataFrame:
-    """Suma similaritatilor fata de cazarile din context["istoric"], normalizata in [0, 1]."""
     if not candidati or not context["istoric"]:
         return scor_gol(candidati)
 
@@ -78,7 +72,7 @@ def scor_cf(context: Context, candidati: list[int]) -> pd.DataFrame:
     pozitii = model.listing_ids.get_indexer(candidati)
     cunoscute = pozitii >= 0
     randuri = model.sim[model.listing_ids.get_indexer(istoric)]
-    sim = randuri[:, pozitii[cunoscute]].toarray()  # istoric x candidati cunoscuti
+    sim = randuri[:, pozitii[cunoscute]].toarray()
 
     total = np.zeros(len(candidati))
     total[cunoscute] = sim.sum(axis=0)
